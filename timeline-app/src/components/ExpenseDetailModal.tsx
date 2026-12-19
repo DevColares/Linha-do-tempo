@@ -14,17 +14,25 @@ import {
 import type { TimelineEvent } from '../types';
 import { CATEGORY_CONFIG, MOMENT_TAG_CONFIG } from '../types';
 import { CategoryBadge } from './CategoryBadge';
+import { ReactionBar } from './ReactionBar';
+import type { ReactionType, TimelineReaction } from '../lib/reactionsService';
 
 interface EventDetailModalProps {
   event: TimelineEvent | null;
   onClose: () => void;
   onDelete?: (id: string) => void;
+  reactions: TimelineReaction[];
+  currentUid: string;
+  onToggleReaction: (eventId: string, type: ReactionType) => Promise<void>;
 }
 
-export const ExpenseDetailModal: React.FC<EventDetailModalProps> = ({ 
-  event, 
+export const ExpenseDetailModal: React.FC<EventDetailModalProps> = ({
+  event,
   onClose,
-  onDelete 
+  onDelete,
+  reactions,
+  currentUid,
+  onToggleReaction
 }) => {
   const [selectedPreview, setSelectedPreview] = useState<string | null>(null);
 
@@ -161,6 +169,18 @@ export const ExpenseDetailModal: React.FC<EventDetailModalProps> = ({
               <span>Local: <strong className="text-zinc-200">{event.location}</strong></span>
             </div>
           )}
+
+          {/* Reações */}
+          <div>
+            <h4 className="text-[10px] sm:text-xs uppercase tracking-wider text-zinc-400 font-mono mb-2">
+              Reações
+            </h4>
+            <ReactionBar
+              reactions={reactions}
+              currentUid={currentUid}
+              onToggle={(type) => onToggleReaction(event.id, type)}
+            />
+          </div>
 
           {/* Fotos e Anexos */}
           <div>

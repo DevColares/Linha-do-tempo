@@ -22,6 +22,13 @@ import {
   seedInitialDataIfEmpty,
   subscribeToEvents,
 } from './lib/eventsService';
+import {
+  removeReaction,
+  setReaction,
+  subscribeToReactions,
+  type ReactionType,
+  type TimelineReaction,
+} from './lib/reactionsService';
 
 function clearPrivateCache() {
   localStorage.removeItem('timeline_hybrid_events_v2');
@@ -34,6 +41,7 @@ export function App() {
   const [authLoading, setAuthLoading] = useState(true);
   const [authError, setAuthError] = useState<string | null>(null);
   const [events, setEvents] = useState<TimelineEvent[]>([]);
+  const [reactionsByEvent, setReactionsByEvent] = useState<Record<string, TimelineReaction[]>>({});
   const [selectedEvent, setSelectedEvent] = useState<TimelineEvent | null>(null);
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [isAccessPanelOpen, setIsAccessPanelOpen] = useState(false);
@@ -53,6 +61,7 @@ export function App() {
       setUser(nextUser);
       setProfile(null);
       setEvents([]);
+      setReactionsByEvent({});
       setSelectedEvent(null);
       setIsAddModalOpen(false);
       setIsAccessPanelOpen(false);
@@ -140,6 +149,18 @@ export function App() {
     };
   }, [user, canView, isOwner]);
 
+  useEffect(() => {
+    if (!user || !canView) {
+      return;
+    }
+    // Se as regras novas ainda não foram publicadas no Firebase, a leitura
+    // das reações falha sem derrubar a linha do tempo.
+    return subscribeToReactions(
+      (nextReactions) => setReactionsByEvent(nextReactions),
+      () => setReactionsByEvent({}),
+    );
+  }, [user, canView]);
+
   const handlePendingCountChange = useCallback((count: number) => {
     setPendingAccessCount(count);
   }, []);
@@ -147,6 +168,7 @@ export function App() {
   const handleLogout = async () => {
     clearPrivateCache();
     setEvents([]);
+    setReactionsByEvent({});
     await signOut(auth);
   };
 
@@ -181,6 +203,23 @@ export function App() {
       console.error('Falha ao excluir no Firestore:', error);
       setEvents(previousEvents);
       alert('Não foi possível excluir do banco de dados na nuvem. Verifique a conexão ou permissões do Firebase.');
+    }
+  };
+
+  const handleToggleReaction = async (eventId: string, type: ReactionType) => {
+    if (!profile || !canView) return;
+    const mine = (reactionsByEvent[eventId] || []).find(
+      (reaction) => reaction.uid === profile.uid,
+    );
+    try {
+      if (mine?.type === type) {
+        await removeReaction(eventId, profile.uid);
+      } else {
+        await setReaction(eventId, profile, type);
+      }
+    } catch (error) {
+      console.error('Falha ao salvar reação:', error);
+      alert('Não foi possível salvar sua reação agora. Confira a conexão e tente de novo.');
     }
   };
 
@@ -253,7 +292,7 @@ export function App() {
               )}
               {!isOwner && (
                 <span className="flex items-center gap-1 text-[9px] sm:text-[10px] text-pink-300 bg-pink-500/10 border border-pink-500/20 px-1.5 py-0.5 rounded-full">
-                  <Eye className="w-2.5 h-2.5 sm:w-3 sm:h-3" /> Somente visualização
+                  <Eye className="w-2.5 h-2.5 sm:w-3 sm:h-3" /> Visualização e reações
                 </span>
               )}
             </div>
@@ -299,7 +338,13 @@ export function App() {
       </header>
 
       <main className="relative z-20 flex-1 flex flex-col justify-center">
-        <CosmicTimeline events={events} onSelectEvent={(item) => setSelectedEvent(item)} />
+        <CosmicTimeline
+          events={events}
+          onSelectEvent={(item) => setSelectedEvent(item)}
+          reactionsByEvent={reactionsByEvent}
+          currentUid={profile.uid}
+          onToggleReaction={handleToggleReaction}
+        />
       </main>
 
       <footer className="relative z-30 pb-8 pt-2">
@@ -313,6 +358,9 @@ export function App() {
         event={selectedEvent}
         onClose={() => setSelectedEvent(null)}
         onDelete={isOwner ? handleDeleteEvent : undefined}
+        reactions={selectedEvent ? reactionsByEvent[selectedEvent.id] || [] : []}
+        currentUid={profile.uid}
+        onToggleReaction={handleToggleReaction}
       />
 
       {isOwner && (

@@ -2,16 +2,24 @@ import React, { useRef } from 'react';
 import type { TimelineEvent } from '../types';
 import { CATEGORY_CONFIG, MOMENT_TAG_CONFIG } from '../types';
 import { CategoryBadge } from './CategoryBadge';
+import { ReactionBar } from './ReactionBar';
+import type { ReactionType, TimelineReaction } from '../lib/reactionsService';
 import { Calendar, ChevronRight, Paperclip, Heart, DollarSign } from 'lucide-react';
 
 interface CosmicTimelineProps {
   events: TimelineEvent[];
   onSelectEvent: (event: TimelineEvent) => void;
+  reactionsByEvent: Record<string, TimelineReaction[]>;
+  currentUid: string;
+  onToggleReaction: (eventId: string, type: ReactionType) => Promise<void>;
 }
 
 export const CosmicTimeline: React.FC<CosmicTimelineProps> = ({
   events,
-  onSelectEvent
+  onSelectEvent,
+  reactionsByEvent,
+  currentUid,
+  onToggleReaction
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
 
@@ -44,7 +52,7 @@ export const CosmicTimeline: React.FC<CosmicTimelineProps> = ({
   };
 
   return (
-    <div className="relative w-full h-[60vh] sm:h-[65vh] min-h-[420px] sm:min-h-[480px] flex flex-col justify-center select-none overflow-hidden touch-pan-x">
+    <div className="relative w-full h-[68vh] sm:h-[70vh] min-h-[500px] sm:min-h-[540px] flex flex-col justify-center select-none overflow-hidden touch-pan-x">
       {/* Guia sutil da linha de tempo cósmica (Eixo central com gradiente e glow) */}
       <div className="absolute top-1/2 left-0 right-0 h-[2px] bg-gradient-to-r from-blue-500/0 via-blue-400/25 to-pink-500/0 -translate-y-1/2 pointer-events-none z-10">
         <div className="absolute inset-0 bg-blue-400/15 blur-sm" />
@@ -135,6 +143,16 @@ export const CosmicTimeline: React.FC<CosmicTimelineProps> = ({
                       <span className="text-blue-400/90 group-hover:text-blue-300 flex items-center gap-0.5 font-medium">
                         Ver <ChevronRight className="w-2.5 h-2.5 sm:w-3 sm:h-3" />
                       </span>
+                    </div>
+
+                    {/* Reações ao momento */}
+                    <div className="mt-2 sm:mt-2.5 pt-2 sm:pt-2.5 border-t border-white/5">
+                      <ReactionBar
+                        compact
+                        reactions={reactionsByEvent[item.id] || []}
+                        currentUid={currentUid}
+                        onToggle={(type) => onToggleReaction(item.id, type)}
+                      />
                     </div>
                   </div>
                 </div>

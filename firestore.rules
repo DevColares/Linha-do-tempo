@@ -31,6 +31,41 @@ service cloud.firestore {
       return isOwner() || isApprovedViewer();
     }
 
+    function profileData() {
+      return get(profilePath()).data;
+    }
+
+    // Rótulo exibido de quem reage, conferido aqui para ninguém reagir
+    // se passando por outra pessoa: dono é "Pai"; visualizadora aprovada
+    // usa o nome do cadastro, ou "Mãe" se não informou nome.
+    function expectedReactorLabel() {
+      return isOwner()
+        ? 'Pai'
+        : (
+            profileData().displayName is string
+            && profileData().displayName.trim().size() > 0
+            && profileData().displayName.trim().size() <= 60
+            ? profileData().displayName.trim()
+            : 'Mãe'
+          );
+    }
+
+    function validReaction(eventId, reactionId) {
+      return canReadTimeline()
+        && request.auth.uid == reactionId
+        && exists(/databases/$(database)/documents/timeline_events/$(eventId))
+        && request.resource.data.keys().hasOnly([
+          'uid', 'eventId', 'type', 'reactorLabel', 'role',
+          'createdAt', 'updatedAt'
+        ])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.eventId == eventId
+        && request.resource.data.type in ['heart', 'love', 'laugh', 'wow']
+        && request.resource.data.reactorLabel == expectedReactorLabel()
+        && request.resource.data.role == (isOwner() ? 'owner' : 'viewer')
+        && request.resource.data.updatedAt == request.time;
+    }
+
     match /users/{userId} {
       allow read: if isOwner() || (signedIn() && request.auth.uid == userId);
 
@@ -68,6 +103,32 @@ service cloud.firestore {
     match /timeline_events/{eventId} {
       allow read: if canReadTimeline();
       allow create, update, delete: if isOwner();
+
+      // Reações: uma por pessoa em cada momento (o id do documento é o
+      // UID de quem reagiu). Dono e visualizadora aprovada só criam,
+      // trocam ou apagam a PRÓPRIA reação; ninguém edita momento nem
+      // reação de outra pessoa por aqui.
+      match /reactions/{reactionId} {
+        allow read: if canReadTimeline();
+
+        allow create: if validReaction(eventId, reactionId)
+          && request.resource.data.createdAt == request.time;
+
+        allow update: if validReaction(eventId, reactionId)
+          && resource.data.uid == request.auth.uid
+          && resource.data.eventId == eventId
+          && request.resource.data.createdAt == resource.data.createdAt;
+
+        allow delete: if canReadTimeline()
+          && request.auth.uid == reactionId
+          && resource.data.uid == request.auth.uid;
+      }
+    }
+
+    // Leitura das reações de todos os momentos de uma vez
+    // (collection group "reactions" no app).
+    match /{path=**}/reactions/{reactionId} {
+      allow read: if canReadTimeline();
     }
 
     match /{document=**} {
