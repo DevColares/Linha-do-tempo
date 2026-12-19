@@ -1,7 +1,9 @@
 import { 
   collection, 
   getDocs, 
-  addDoc, 
+  addDoc,
+  updateDoc,
+  deleteField,
   deleteDoc, 
   doc, 
   onSnapshot, 
@@ -71,6 +73,21 @@ export async function addEventToFirestore(newEvent: Omit<TimelineEvent, 'id'>): 
 
   const docRef = await addDoc(eventsRef, dataToSave);
   return docRef.id;
+}
+
+// Atualizar evento existente no Firestore (mesmo documento, sem recriar).
+// Campos undefined são removidos do documento; os demais campos,
+// anexos e a subcoleção de reações ficam intactos.
+export async function updateEventInFirestore(
+  id: string,
+  changes: Partial<Omit<TimelineEvent, 'id'>>
+): Promise<void> {
+  const docRef = doc(db, COLLECTION_NAME, id);
+  const dataToSave: any = {};
+  Object.entries(changes).forEach(([key, val]) => {
+    dataToSave[key] = val === undefined ? deleteField() : val;
+  });
+  await updateDoc(docRef, dataToSave);
 }
 
 // Deletar evento do Firestore

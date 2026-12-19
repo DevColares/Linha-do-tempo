@@ -18,6 +18,7 @@ import {
 } from './lib/authService';
 import {
   addEventToFirestore,
+  updateEventInFirestore,
   deleteEventFromFirestore,
   seedInitialDataIfEmpty,
   subscribeToEvents,
@@ -44,6 +45,7 @@ export function App() {
   const [reactionsByEvent, setReactionsByEvent] = useState<Record<string, TimelineReaction[]>>({});
   const [selectedEvent, setSelectedEvent] = useState<TimelineEvent | null>(null);
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+  const [editingEvent, setEditingEvent] = useState<TimelineEvent | null>(null);
   const [isAccessPanelOpen, setIsAccessPanelOpen] = useState(false);
   const [pendingAccessCount, setPendingAccessCount] = useState(0);
   const [isSyncing, setIsSyncing] = useState(true);
@@ -64,6 +66,7 @@ export function App() {
       setReactionsByEvent({});
       setSelectedEvent(null);
       setIsAddModalOpen(false);
+      setEditingEvent(null);
       setIsAccessPanelOpen(false);
       clearPrivateCache();
 
@@ -189,6 +192,20 @@ export function App() {
     } catch (error) {
       console.error('Falha ao salvar no Firestore:', error);
       alert('Não foi possível salvar o registro na nuvem. Confira a conexão e suas permissões.');
+      throw error;
+    }
+  };
+
+  const handleUpdateEvent = async (id: string, updatedData: Omit<TimelineEvent, 'id'>) => {
+    if (!isOwner) return;
+    try {
+      await updateEventInFirestore(id, updatedData);
+      const updatedEvent: TimelineEvent = { ...updatedData, id };
+      setEvents((previous) => previous.map((event) => (event.id === id ? updatedEvent : event)));
+      setSelectedEvent((previous) => (previous?.id === id ? updatedEvent : previous));
+    } catch (error) {
+      console.error('Falha ao atualizar no Firestore:', error);
+      alert('Não foi possível salvar as alterações na nuvem. Confira a conexão e suas permissões.');
       throw error;
     }
   };
@@ -358,6 +375,7 @@ export function App() {
         event={selectedEvent}
         onClose={() => setSelectedEvent(null)}
         onDelete={isOwner ? handleDeleteEvent : undefined}
+        onEdit={isOwner ? (event) => { setSelectedEvent(null); setEditingEvent(event); } : undefined}
         reactions={selectedEvent ? reactionsByEvent[selectedEvent.id] || [] : []}
         currentUid={profile.uid}
         onToggleReaction={handleToggleReaction}
@@ -366,9 +384,11 @@ export function App() {
       {isOwner && (
         <>
           <AddExpenseModal
-            isOpen={isAddModalOpen}
-            onClose={() => setIsAddModalOpen(false)}
+            isOpen={isAddModalOpen || editingEvent !== null}
+            onClose={() => { setIsAddModalOpen(false); setEditingEvent(null); }}
             onAdd={handleAddEvent}
+            editingEvent={editingEvent}
+            onUpdate={handleUpdateEvent}
           />
           <AccessPanel
             isOpen={isAccessPanelOpen}

@@ -1,13 +1,17 @@
-import React, { useState, useRef } from 'react';
-import { PlusCircle, X, DollarSign, Heart, Camera, Image as ImageIcon, Trash2, Loader2 } from 'lucide-react';
-import type { TimelineEvent, ExpenseCategory, MomentTag } from '../types';
+import React, { useState, useRef, useEffect } from 'react';
+import { PlusCircle, Pencil, X, DollarSign, Heart, Camera, Image as ImageIcon, Trash2, Loader2, FileText } from 'lucide-react';
+import type { TimelineEvent, ExpenseCategory, MomentTag, ReceiptAttachment } from '../types';
 import { CATEGORY_CONFIG, MOMENT_TAG_CONFIG } from '../types';
 import { uploadMultipleAttachments } from '../lib/storageService';
 
 interface AddEventModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onAdd: (event: Omit<TimelineEvent, 'id'>) => void;
+  onAdd: (event: Omit<TimelineEvent, 'id'>) => Promise<void>;
+  // Quando presente, o formulário abre em modo de edição, pré-preenchido
+  // com o registro existente, e salva no mesmo documento.
+  editingEvent?: TimelineEvent | null;
+  onUpdate?: (id: string, event: Omit<TimelineEvent, 'id'>) => Promise<void>;
 }
 
 interface LocalFileItem {
@@ -19,8 +23,11 @@ interface LocalFileItem {
 export const AddExpenseModal: React.FC<AddEventModalProps> = ({
   isOpen,
   onClose,
-  onAdd
+  onAdd,
+  editingEvent,
+  onUpdate
 }) => {
+  const isEditing = Boolean(editingEvent);
   const [eventType, setEventType] = useState<'financial' | 'moment'>('financial');
   const [title, setTitle] = useState('');
   const [date, setDate] = useState(new Date().toISOString().split('T')[0]);
@@ -29,6 +36,9 @@ export const AddExpenseModal: React.FC<AddEventModalProps> = ({
   
   // Lista de múltiplos arquivos selecionados
   const [selectedFiles, setSelectedFiles] = useState<LocalFileItem[]>([]);
+  // Anexos que já existem no registro em edição: mantidos ao salvar,
+  // removidos só se o dono clicar explicitamente em remover.
+  const [existingAttachments, setExistingAttachments] = useState<ReceiptAttachment[]>([]);
   const [isUploading, setIsUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState<{ current: number; total: number } | null>(null);
 
@@ -44,6 +54,43 @@ export const AddExpenseModal: React.FC<AddEventModalProps> = ({
   // Campos específicos de momento
   const [momentTag, setMomentTag] = useState<MomentTag>('afeto');
   const [emotion, setEmotion] = useState<'orgulho' | 'alegria' | 'amor' | 'superacao' | 'gratidao'>('amor');
+
+  // Pré-preenche o formulário ao abrir (criação limpa ou edição do registro)
+  useEffect(() => {
+    if (!isOpen) return;
+    if (editingEvent) {
+      setEventType(editingEvent.eventType);
+      setTitle(editingEvent.title || '');
+      setDate(editingEvent.date || new Date().toISOString().split('T')[0]);
+      setDescription(editingEvent.description || '');
+      setLocation(editingEvent.location || '');
+      setAmount(editingEvent.amount !== undefined ? String(editingEvent.amount) : '');
+      setCategory(editingEvent.category || 'pensao');
+      setPaymentMethod(editingEvent.paymentMethod || 'PIX');
+      setIsEssential(editingEvent.isEssential ?? true);
+      setMomentTag(editingEvent.momentTag || 'afeto');
+      setEmotion(editingEvent.emotion || 'amor');
+      setExistingAttachments(editingEvent.attachments || []);
+    } else {
+      setEventType('financial');
+      setTitle('');
+      setDate(new Date().toISOString().split('T')[0]);
+      setDescription('');
+      setLocation('');
+      setAmount('');
+      setCategory('pensao');
+      setPaymentMethod('PIX');
+      setIsEssential(true);
+      setMomentTag('afeto');
+      setEmotion('amor');
+      setExistingAttachments([]);
+    }
+    setSelectedFiles((prev) => {
+      prev.forEach((item) => URL.revokeObjectURL(item.previewUrl));
+      return [];
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen, editingEvent?.id]);
 
   if (!isOpen) return null;
 
@@ -82,7 +129,7 @@ export const AddExpenseModal: React.FC<AddEventModalProps> = ({
     setUploadProgress({ current: 0, total: selectedFiles.length });
 
     try {
-      let attachments: any[] = [];
+      let attachments: any[] = isEditing ? [...existingAttachments] : [];
       if (selectedFiles.length > 0) {
         const rawFiles = selectedFiles.map(item => item.file);
         const folder = eventType === 'financial' ? 'comprovantes' : 'momentos';
@@ -93,13 +140,16 @@ export const AddExpenseModal: React.FC<AddEventModalProps> = ({
           (current, total) => setUploadProgress({ current, total })
         );
 
-        attachments = uploadedList.map((uploaded, idx) => ({
-          id: 'rec-' + Date.now() + '-' + idx,
-          name: uploaded.name,
-          type: uploaded.type,
-          url: uploaded.url,
-          size: uploaded.size
-        }));
+        attachments = [
+          ...attachments,
+          ...uploadedList.map((uploaded, idx) => ({
+            id: 'rec-' + Date.now() + '-' + idx,
+            name: uploaded.name,
+            type: uploaded.type,
+            url: uploaded.url,
+            size: uploaded.size
+          }))
+        ];
       }
 
       if (eventType === 'financial') {
@@ -109,7 +159,7 @@ export const AddExpenseModal: React.FC<AddEventModalProps> = ({
           return;
         }
 
-        onAdd({
+        const financialData: Omit<TimelineEvent, 'id'> = {
           eventType: 'financial',
           title,
           amount: parsedAmount,
@@ -120,10 +170,15 @@ export const AddExpenseModal: React.FC<AddEventModalProps> = ({
           isEssential,
           location: location.trim() || undefined,
           attachments
-        });
+        };
+        if (isEditing && editingEvent && onUpdate) {
+          await onUpdate(editingEvent.id, financialData);
+        } else {
+          await onAdd(financialData);
+        }
       } else {
         // Registro de Momento Afetivo
-        onAdd({
+        const momentData: Omit<TimelineEvent, 'id'> = {
           eventType: 'moment',
           title,
           date,
@@ -132,7 +187,12 @@ export const AddExpenseModal: React.FC<AddEventModalProps> = ({
           emotion,
           location: location.trim() || undefined,
           attachments
-        });
+        };
+        if (isEditing && editingEvent && onUpdate) {
+          await onUpdate(editingEvent.id, momentData);
+        } else {
+          await onAdd(momentData);
+        }
       }
 
       // Limpar campos
@@ -160,8 +220,12 @@ export const AddExpenseModal: React.FC<AddEventModalProps> = ({
         {/* Header com Abas de Seleção de Tipo */}
         <div className="flex items-center justify-between pb-3 sm:pb-4 border-b border-white/10">
           <div className="flex items-center gap-2">
-            <PlusCircle className="w-5 h-5 text-blue-400" />
-            <h2 className="text-base sm:text-lg font-semibold text-white">Criar Novo Registro</h2>
+            {isEditing
+              ? <Pencil className="w-5 h-5 text-blue-400" />
+              : <PlusCircle className="w-5 h-5 text-blue-400" />}
+            <h2 className="text-base sm:text-lg font-semibold text-white">
+              {isEditing ? 'Editar Registro' : 'Criar Novo Registro'}
+            </h2>
           </div>
           <button 
             onClick={onClose}
@@ -175,6 +239,7 @@ export const AddExpenseModal: React.FC<AddEventModalProps> = ({
         <div className="grid grid-cols-2 gap-2 p-1 bg-white/[0.04] rounded-xl my-3 sm:my-4 border border-white/5">
           <button
             type="button"
+            disabled={isEditing}
             onClick={() => setEventType('financial')}
             className={`flex items-center justify-center gap-1.5 sm:gap-2 py-2 px-2 sm:px-3 rounded-lg text-xs font-medium transition-all cursor-pointer ${
               eventType === 'financial'
@@ -188,6 +253,7 @@ export const AddExpenseModal: React.FC<AddEventModalProps> = ({
 
           <button
             type="button"
+            disabled={isEditing}
             onClick={() => setEventType('moment')}
             className={`flex items-center justify-center gap-1.5 sm:gap-2 py-2 px-2 sm:px-3 rounded-lg text-xs font-medium transition-all cursor-pointer ${
               eventType === 'moment'
@@ -337,8 +403,8 @@ export const AddExpenseModal: React.FC<AddEventModalProps> = ({
             <div className="flex items-center justify-between">
               <label className="block text-zinc-300 font-medium">
                 {eventType === 'financial' ? 'Comprovantes & Recibos' : 'Fotos da Lembrança'}
-                {selectedFiles.length > 0 && (
-                  <span className="ml-1.5 text-[10px] text-blue-400 font-mono">({selectedFiles.length} foto{selectedFiles.length > 1 ? 's' : ''})</span>
+                {(existingAttachments.length + selectedFiles.length) > 0 && (
+                  <span className="ml-1.5 text-[10px] text-blue-400 font-mono">({existingAttachments.length + selectedFiles.length} anexo{existingAttachments.length + selectedFiles.length > 1 ? 's' : ''})</span>
                 )}
               </label>
 
@@ -370,6 +436,31 @@ export const AddExpenseModal: React.FC<AddEventModalProps> = ({
               onChange={(e) => handleFilesAdded(e.target.files)}
               className="hidden" 
             />
+
+            {/* Anexos já salvos no registro (edição): ficam, salvo remoção explícita */}
+            {existingAttachments.length > 0 && (
+              <div className="grid grid-cols-3 sm:grid-cols-4 gap-2 pt-1 pb-1">
+                {existingAttachments.map((att) => (
+                  <div key={att.id} className="relative group rounded-lg overflow-hidden border border-white/15 bg-zinc-900 aspect-square">
+                    {att.type === 'image' ? (
+                      <img src={att.url} alt={att.name} className="w-full h-full object-cover" />
+                    ) : (
+                      <div className="w-full h-full flex items-center justify-center text-red-400">
+                        <FileText className="w-6 h-6" />
+                      </div>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setExistingAttachments((prev) => prev.filter((item) => item.id !== att.id))}
+                      className="absolute top-1 right-1 p-1 bg-black/70 hover:bg-red-600 text-white rounded-md transition-colors"
+                      title="Remover anexo"
+                    >
+                      <Trash2 className="w-3 h-3" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
 
             {/* Galeria de miniaturas de fotos selecionadas */}
             {selectedFiles.length > 0 && (
@@ -457,7 +548,7 @@ export const AddExpenseModal: React.FC<AddEventModalProps> = ({
                     : 'Processando Rápido...'}
                 </>
               ) : (
-                'Gravar Registro'
+                isEditing ? 'Salvar Alterações' : 'Gravar Registro'
               )}
             </button>
           </div>

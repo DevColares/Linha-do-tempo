@@ -9,7 +9,8 @@ import {
   Sparkles,
   MapPin,
   Maximize2,
-  Heart
+  Heart,
+  Pencil
 } from 'lucide-react';
 import type { TimelineEvent } from '../types';
 import { CATEGORY_CONFIG, MOMENT_TAG_CONFIG } from '../types';
@@ -21,6 +22,8 @@ interface EventDetailModalProps {
   event: TimelineEvent | null;
   onClose: () => void;
   onDelete?: (id: string) => void;
+  // Só o dono recebe onEdit (App não passa para visualizadora aprovada)
+  onEdit?: (event: TimelineEvent) => void;
   reactions: TimelineReaction[];
   currentUid: string;
   onToggleReaction: (eventId: string, type: ReactionType) => Promise<void>;
@@ -30,6 +33,7 @@ export const ExpenseDetailModal: React.FC<EventDetailModalProps> = ({
   event,
   onClose,
   onDelete,
+  onEdit,
   reactions,
   currentUid,
   onToggleReaction
@@ -246,12 +250,22 @@ export const ExpenseDetailModal: React.FC<EventDetailModalProps> = ({
             </button>
           ) : <div />}
 
-          <button
-            onClick={onClose}
-            className="px-4 sm:px-5 py-2 sm:py-2.5 rounded-xl text-xs font-medium bg-white/10 hover:bg-white/20 active:bg-white/25 text-white transition-all cursor-pointer"
-          >
-            Fechar
-          </button>
+          <div className="flex items-center gap-2">
+            {onEdit && (
+              <button
+                onClick={() => onEdit(event)}
+                className="flex items-center gap-1.5 px-4 sm:px-5 py-2 sm:py-2.5 rounded-xl text-xs font-medium bg-blue-600 hover:bg-blue-500 active:bg-blue-700 text-white shadow-lg shadow-blue-600/25 transition-all cursor-pointer"
+              >
+                <Pencil className="w-3.5 h-3.5" /> Editar
+              </button>
+            )}
+            <button
+              onClick={onClose}
+              className="px-4 sm:px-5 py-2 sm:py-2.5 rounded-xl text-xs font-medium bg-white/10 hover:bg-white/20 active:bg-white/25 text-white transition-all cursor-pointer"
+            >
+              Fechar
+            </button>
+          </div>
         </div>
 
         {/* Modal de Zoom do Anexo */}
