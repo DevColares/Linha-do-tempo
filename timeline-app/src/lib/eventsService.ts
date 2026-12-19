@@ -18,6 +18,46 @@ import { INITIAL_EXPENSES } from '../data/initialData';
 
 const COLLECTION_NAME = 'timeline_events';
 
+// Horário de criação do registro, em epoch ms. Fontes, nesta ordem:
+// 1) createdAt (serverTimestamp gravado na criação);
+// 2) createdAtClientMs (relógio de quem lançou, gravado junto: cobre o
+//    instante em que o serverTimestamp ainda está pendente no snapshot);
+// 3) registros lançados antes da cronologia existir: o id do primeiro
+//    anexo carrega o ms do upload ("rec-<ms>-0"), que é o horário do
+//    lançamento — só vale se cair no mesmo dia da data do registro,
+//    para foto adicionada numa edição posterior não mover o registro.
+function resolveCreatedAtMs(data: any): number | undefined {
+  const createdAt = data.createdAt;
+  if (createdAt && typeof createdAt.toMillis === 'function') {
+    return createdAt.toMillis();
+  }
+  if (createdAt && typeof createdAt.seconds === 'number') {
+    return createdAt.seconds * 1000;
+  }
+  if (typeof data.createdAtClientMs === 'number' && data.createdAtClientMs > 0) {
+    return data.createdAtClientMs;
+  }
+  const attachments = Array.isArray(data.attachments) ? data.attachments : [];
+  let earliest: number | undefined;
+  for (const attachment of attachments) {
+    const match = /^rec-(\d{12,})-/.exec(String(attachment?.id ?? ''));
+    if (match) {
+      const ms = Number(match[1]);
+      if (earliest === undefined || ms < earliest) earliest = ms;
+    }
+  }
+  if (earliest !== undefined && typeof data.date === 'string') {
+    const uploaded = new Date(earliest);
+    const uploadedDate = [
+      uploaded.getFullYear(),
+      String(uploaded.getMonth() + 1).padStart(2, '0'),
+      String(uploaded.getDate()).padStart(2, '0'),
+    ].join('-');
+    if (uploadedDate === data.date) return earliest;
+  }
+  return undefined;
+}
+
 // Converte dado do Firestore em TimelineEvent
 function cleanEventData(docId: string, data: any): TimelineEvent {
   return {
@@ -34,10 +74,7 @@ function cleanEventData(docId: string, data: any): TimelineEvent {
     isEssential: data.isEssential !== undefined ? Boolean(data.isEssential) : undefined,
     momentTag: data.momentTag || undefined,
     emotion: data.emotion || undefined,
-    createdAtMs:
-      data.createdAt && typeof data.createdAt.toMillis === 'function'
-        ? data.createdAt.toMillis()
-        : undefined,
+    createdAtMs: resolveCreatedAtMs(data),
   };
 }
 
@@ -76,7 +113,10 @@ export async function addEventToFirestore(newEvent: Omit<TimelineEvent, 'id'>): 
     }
   });
   // Horário de criação: define a ordem dos registros dentro do mesmo dia.
+  // O clientMs entra junto para o card já mostrar a hora e entrar na
+  // ordem certa mesmo enquanto o serverTimestamp está pendente.
   dataToSave.createdAt = serverTimestamp();
+  dataToSave.createdAtClientMs = Date.now();
 
   const docRef = await addDoc(eventsRef, dataToSave);
   return docRef.id;
@@ -94,7 +134,7 @@ export async function updateEventInFirestore(
   Object.entries(changes).forEach(([key, val]) => {
     // Editar nunca mexe no horário de criação: a posição cronológica
     // do registro na linha do tempo fica onde estava.
-    if (key === 'createdAtMs' || key === 'createdAt') return;
+    if (key === 'createdAtMs' || key === 'createdAt' || key === 'createdAtClientMs') return;
     dataToSave[key] = val === undefined ? deleteField() : val;
   });
   await updateDoc(docRef, dataToSave);

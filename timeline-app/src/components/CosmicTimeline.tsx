@@ -1,6 +1,6 @@
 import React, { useRef } from 'react';
 import type { TimelineEvent } from '../types';
-import { CATEGORY_CONFIG, MOMENT_TAG_CONFIG } from '../types';
+import { CATEGORY_CONFIG, EMOTION_CONFIG, MOMENT_TAG_CONFIG } from '../types';
 import { CategoryBadge } from './CategoryBadge';
 import { ReactionBar } from './ReactionBar';
 import type { ReactionType, TimelineReaction } from '../lib/reactionsService';
@@ -29,11 +29,24 @@ export const CosmicTimeline: React.FC<CosmicTimelineProps> = ({
   // o horário em que foi lançado (createdAt), do mais antigo ao mais
   // novo, seguindo o sentido crescente da linha do tempo. Registros
   // antigos sem horário de criação mantêm a ordem recebida (sort estável).
-  const sortedEvents = [...events].sort((a, b) => {
-    const byDate = new Date(a.date).getTime() - new Date(b.date).getTime();
-    if (byDate !== 0) return byDate;
-    return (a.createdAtMs ?? 0) - (b.createdAtMs ?? 0);
-  });
+  const sortedEvents = events
+    .map((event, index) => ({ event, index }))
+    .sort((a, b) => {
+      // Data em texto ISO (YYYY-MM-DD) compara direto, sem fuso no meio.
+      if (a.event.date !== b.event.date) {
+        return a.event.date < b.event.date ? -1 : 1;
+      }
+      // Mesmo dia: horário de lançamento, do mais antigo ao mais novo.
+      // Registro antigo sem horário fica antes dos com horário e mantém
+      // a ordem recebida entre si, sem embaralhar os lançamentos novos.
+      const timeA = a.event.createdAtMs;
+      const timeB = b.event.createdAtMs;
+      if (timeA && timeB && timeA !== timeB) return timeA - timeB;
+      if (timeA && !timeB) return 1;
+      if (!timeA && timeB) return -1;
+      return a.index - b.index;
+    })
+    .map(({ event }) => event);
 
   const formatCurrency = (val?: number) => {
     if (val === undefined) return '';
@@ -130,7 +143,7 @@ export const CosmicTimeline: React.FC<CosmicTimelineProps> = ({
                     {isMoment ? (
                       <div className="flex items-center gap-1 text-[11px] sm:text-xs font-medium text-pink-400 my-1 sm:my-1.5">
                         <Heart className="w-3 h-3 sm:w-3.5 sm:h-3.5 fill-pink-400/20 shrink-0" />
-                        <span className="capitalize truncate">{item.emotion ? `Sentimento: ${item.emotion}` : 'Memória Especial'}</span>
+                        <span className="truncate">{item.emotion ? `Sentimento: ${EMOTION_CONFIG[item.emotion].label}` : 'Memória Especial'}</span>
                       </div>
                     ) : (
                       <div 

@@ -13,7 +13,7 @@ import {
   Pencil
 } from 'lucide-react';
 import type { TimelineEvent } from '../types';
-import { CATEGORY_CONFIG, MOMENT_TAG_CONFIG } from '../types';
+import { CATEGORY_CONFIG, EMOTION_CONFIG, MOMENT_TAG_CONFIG } from '../types';
 import { CategoryBadge } from './CategoryBadge';
 import { ReactionBar } from './ReactionBar';
 import type { ReactionType, TimelineReaction } from '../lib/reactionsService';
@@ -138,9 +138,9 @@ export const ExpenseDetailModal: React.FC<EventDetailModalProps> = ({
             {isMoment ? (
               <div>
                 <span className="text-[10px] sm:text-xs uppercase tracking-widest text-zinc-400 font-mono">Sentimento</span>
-                <div className="text-lg sm:text-2xl font-bold tracking-tight mt-0.5 capitalize text-pink-300 flex items-center gap-1.5 sm:gap-2">
+                <div className="text-lg sm:text-2xl font-bold tracking-tight mt-0.5 text-pink-300 flex items-center gap-1.5 sm:gap-2">
                   <Heart className="w-4 h-4 sm:w-5 sm:h-5 text-pink-400 fill-pink-400/40" />
-                  {event.emotion || 'Afeto'}
+                  {event.emotion ? EMOTION_CONFIG[event.emotion].label : 'Amor & Conexão'}
                 </div>
               </div>
             ) : (

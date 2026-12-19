@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { PlusCircle, Pencil, X, DollarSign, Heart, Camera, Image as ImageIcon, Trash2, Loader2, FileText } from 'lucide-react';
 import type { TimelineEvent, ExpenseCategory, MomentTag, ReceiptAttachment } from '../types';
-import { CATEGORY_CONFIG, MOMENT_TAG_CONFIG } from '../types';
+import { CATEGORY_CONFIG, EMOTION_CONFIG, MOMENT_TAG_CONFIG } from '../types';
 import { uploadMultipleAttachments } from '../lib/storageService';
 
 interface AddEventModalProps {
@@ -365,11 +365,11 @@ export const AddExpenseModal: React.FC<AddEventModalProps> = ({
                 onChange={(e) => setEmotion(e.target.value as any)}
                 className="w-full bg-zinc-900 border border-white/10 rounded-xl px-3.5 py-2.5 text-zinc-100 focus:outline-none focus:border-pink-500/50 text-sm sm:text-xs"
               >
-                <option value="amor">Amor & Conexão</option>
-                <option value="orgulho">Orgulho</option>
-                <option value="alegria">Alegria Pura</option>
-                <option value="superacao">Superação & Coragem</option>
-                <option value="gratidao">Gratidão</option>
+                {Object.entries(EMOTION_CONFIG).map(([key, cfg]) => (
+                  <option key={key} value={key}>
+                    {cfg.label}
+                  </option>
+                ))}
               </select>
             </div>
           )}

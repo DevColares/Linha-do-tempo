@@ -17,6 +17,17 @@ export type MomentTag =
   | 'afeto'        // Abraço, momento entre pai e filho, brincadeiras
   | 'esporte';     // Judô, futebol, natação, medalha
 
+export type Emotion = 'orgulho' | 'alegria' | 'amor' | 'superacao' | 'gratidao';
+
+/** Rótulo legível do sentimento, igual no formulário, no card e no detalhe. */
+export const EMOTION_CONFIG: Record<Emotion, { label: string }> = {
+  amor: { label: 'Amor & Conexão' },
+  orgulho: { label: 'Orgulho' },
+  alegria: { label: 'Alegria Pura' },
+  superacao: { label: 'Superação & Coragem' },
+  gratidao: { label: 'Gratidão' },
+};
+
 export interface ReceiptAttachment {
   id: string;
   name: string;
@@ -45,7 +56,7 @@ export interface TimelineEvent {
 
   // Específico para 'moment'
   momentTag?: MomentTag;
-  emotion?: 'orgulho' | 'alegria' | 'amor' | 'superacao' | 'gratidao';
+  emotion?: Emotion;
 }
 
 // Retrocompatibilidade

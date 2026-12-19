@@ -132,7 +132,21 @@ export function App() {
         if (cancelled) return;
         unsubscribe = subscribeToEvents(
           (cloudEvents) => {
-            setEvents(cloudEvents);
+            // Enquanto o horário de criação do servidor está pendente, o
+            // snapshot pode vir sem ele: mantém o horário já conhecido
+            // para o card não perder a hora nem sair da ordem do dia.
+            setEvents((previous) => {
+              const knownTimes = new Map(
+                previous
+                  .filter((event) => event.createdAtMs)
+                  .map((event) => [event.id, event.createdAtMs]),
+              );
+              return cloudEvents.map((event) =>
+                event.createdAtMs
+                  ? event
+                  : { ...event, createdAtMs: knownTimes.get(event.id) },
+              );
+            });
             setIsSyncing(false);
             setSyncError(null);
           },
@@ -219,18 +233,23 @@ export function App() {
 
   const handleUpdateEvent = async (id: string, updatedData: Omit<TimelineEvent, 'id'>) => {
     if (!isOwner) return;
+    const previousEvent = events.find((event) => event.id === id);
+    const updatedEvent: TimelineEvent = {
+      ...updatedData,
+      id,
+      // Editar não muda o horário de criação nem a posição na cronologia.
+      createdAtMs: previousEvent?.createdAtMs,
+    };
+    // Atualização otimista: card e detalhe refletem a edição na hora
+    // (ex.: sentimento novo), sem esperar o snapshot voltar da nuvem.
+    setEvents((previous) => previous.map((event) => (event.id === id ? updatedEvent : event)));
     try {
       await updateEventInFirestore(id, updatedData);
-      const previousEvent = events.find((event) => event.id === id);
-      const updatedEvent: TimelineEvent = {
-        ...updatedData,
-        id,
-        createdAtMs: previousEvent?.createdAtMs,
-      };
-      setEvents((previous) => previous.map((event) => (event.id === id ? updatedEvent : event)));
-      setSelectedEvent((previous) => (previous?.id === id ? updatedEvent : previous));
     } catch (error) {
       console.error('Falha ao atualizar no Firestore:', error);
+      if (previousEvent) {
+        setEvents((previous) => previous.map((event) => (event.id === id ? previousEvent : event)));
+      }
       alert('Não foi possível salvar as alterações na nuvem. Confira a conexão e suas permissões.');
       throw error;
     }
@@ -286,6 +305,13 @@ export function App() {
       alert('Não foi possível excluir o comentário agora. Confira a conexão e tente de novo.');
     }
   };
+
+  // O detalhe aberto lê sempre a versão viva do registro na lista, nunca
+  // uma cópia congelada do clique: editar sentimento/texto/foto reflete
+  // no detalhe e no card ao mesmo tempo.
+  const selectedEventLive = selectedEvent
+    ? events.find((event) => event.id === selectedEvent.id) ?? selectedEvent
+    : null;
 
   const commentCountsByEvent = Object.fromEntries(
     Object.entries(commentsByEvent).map(([eventId, list]) => [eventId, list.length]),
@@ -424,12 +450,12 @@ export function App() {
       </footer>
 
       <ExpenseDetailModal
-        event={selectedEvent}
+        event={selectedEventLive}
         onClose={() => setSelectedEvent(null)}
         onDelete={isOwner ? handleDeleteEvent : undefined}
         onEdit={isOwner ? (event) => { setSelectedEvent(null); setEditingEvent(event); } : undefined}
-        reactions={selectedEvent ? reactionsByEvent[selectedEvent.id] || [] : []}
-        comments={selectedEvent ? commentsByEvent[selectedEvent.id] || [] : []}
+        reactions={selectedEventLive ? reactionsByEvent[selectedEventLive.id] || [] : []}
+        comments={selectedEventLive ? commentsByEvent[selectedEventLive.id] || [] : []}
         currentUid={profile.uid}
         isOwner={isOwner}
         onToggleReaction={handleToggleReaction}
