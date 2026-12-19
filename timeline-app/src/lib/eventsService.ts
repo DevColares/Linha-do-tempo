@@ -9,7 +9,8 @@ import {
   onSnapshot, 
   query, 
   orderBy,
-  writeBatch
+  writeBatch,
+  serverTimestamp
 } from 'firebase/firestore';
 import { db } from './firebase';
 import type { TimelineEvent } from '../types';
@@ -33,6 +34,10 @@ function cleanEventData(docId: string, data: any): TimelineEvent {
     isEssential: data.isEssential !== undefined ? Boolean(data.isEssential) : undefined,
     momentTag: data.momentTag || undefined,
     emotion: data.emotion || undefined,
+    createdAtMs:
+      data.createdAt && typeof data.createdAt.toMillis === 'function'
+        ? data.createdAt.toMillis()
+        : undefined,
   };
 }
 
@@ -66,10 +71,12 @@ export async function addEventToFirestore(newEvent: Omit<TimelineEvent, 'id'>): 
   // Remove campos undefined para evitar erro no Firestore
   const dataToSave: any = {};
   Object.entries(newEvent).forEach(([key, val]) => {
-    if (val !== undefined) {
+    if (val !== undefined && key !== 'createdAtMs') {
       dataToSave[key] = val;
     }
   });
+  // Horário de criação: define a ordem dos registros dentro do mesmo dia.
+  dataToSave.createdAt = serverTimestamp();
 
   const docRef = await addDoc(eventsRef, dataToSave);
   return docRef.id;
@@ -85,6 +92,9 @@ export async function updateEventInFirestore(
   const docRef = doc(db, COLLECTION_NAME, id);
   const dataToSave: any = {};
   Object.entries(changes).forEach(([key, val]) => {
+    // Editar nunca mexe no horário de criação: a posição cronológica
+    // do registro na linha do tempo fica onde estava.
+    if (key === 'createdAtMs' || key === 'createdAt') return;
     dataToSave[key] = val === undefined ? deleteField() : val;
   });
   await updateDoc(docRef, dataToSave);

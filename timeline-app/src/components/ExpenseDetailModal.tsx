@@ -17,6 +17,8 @@ import { CATEGORY_CONFIG, MOMENT_TAG_CONFIG } from '../types';
 import { CategoryBadge } from './CategoryBadge';
 import { ReactionBar } from './ReactionBar';
 import type { ReactionType, TimelineReaction } from '../lib/reactionsService';
+import { CommentSection } from './CommentSection';
+import type { TimelineComment } from '../lib/commentsService';
 
 interface EventDetailModalProps {
   event: TimelineEvent | null;
@@ -25,8 +27,12 @@ interface EventDetailModalProps {
   // Só o dono recebe onEdit (App não passa para visualizadora aprovada)
   onEdit?: (event: TimelineEvent) => void;
   reactions: TimelineReaction[];
+  comments: TimelineComment[];
   currentUid: string;
+  isOwner: boolean;
   onToggleReaction: (eventId: string, type: ReactionType) => Promise<void>;
+  onAddComment: (eventId: string, text: string) => Promise<void>;
+  onDeleteComment: (eventId: string, commentId: string) => Promise<void>;
 }
 
 export const ExpenseDetailModal: React.FC<EventDetailModalProps> = ({
@@ -35,8 +41,12 @@ export const ExpenseDetailModal: React.FC<EventDetailModalProps> = ({
   onDelete,
   onEdit,
   reactions,
+  comments,
   currentUid,
-  onToggleReaction
+  isOwner,
+  onToggleReaction,
+  onAddComment,
+  onDeleteComment
 }) => {
   const [selectedPreview, setSelectedPreview] = useState<string | null>(null);
 
@@ -148,6 +158,9 @@ export const ExpenseDetailModal: React.FC<EventDetailModalProps> = ({
             <div className="flex flex-col items-end text-[11px] sm:text-xs text-zinc-400 gap-1 font-mono">
               <span className="flex items-center gap-1">
                 <Calendar className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-zinc-400" /> {formatDate(event.date)}
+                {event.createdAtMs
+                  ? ` às ${new Date(event.createdAtMs).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`
+                  : ''}
               </span>
               {!isMoment && event.paymentMethod && (
                 <span className="flex items-center gap-1">
@@ -185,6 +198,15 @@ export const ExpenseDetailModal: React.FC<EventDetailModalProps> = ({
               onToggle={(type) => onToggleReaction(event.id, type)}
             />
           </div>
+
+          {/* Comentários */}
+          <CommentSection
+            comments={comments}
+            currentUid={currentUid}
+            isOwner={isOwner}
+            onAdd={(text) => onAddComment(event.id, text)}
+            onDelete={(commentId) => onDeleteComment(event.id, commentId)}
+          />
 
           {/* Fotos e Anexos */}
           <div>

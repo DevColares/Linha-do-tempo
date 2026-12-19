@@ -66,6 +66,22 @@ service cloud.firestore {
         && request.resource.data.updatedAt == request.time;
     }
 
+    function validComment(eventId) {
+      return canReadTimeline()
+        && exists(/databases/$(database)/documents/timeline_events/$(eventId))
+        && request.resource.data.keys().hasOnly([
+          'uid', 'eventId', 'text', 'authorLabel', 'role', 'createdAt'
+        ])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.eventId == eventId
+        && request.resource.data.text is string
+        && request.resource.data.text.trim().size() > 0
+        && request.resource.data.text.size() <= 500
+        && request.resource.data.authorLabel == expectedReactorLabel()
+        && request.resource.data.role == (isOwner() ? 'owner' : 'viewer')
+        && request.resource.data.createdAt == request.time;
+    }
+
     match /users/{userId} {
       allow read: if isOwner() || (signedIn() && request.auth.uid == userId);
 
@@ -123,11 +139,27 @@ service cloud.firestore {
           && request.auth.uid == reactionId
           && resource.data.uid == request.auth.uid;
       }
+
+      // Comentários: dono e visualizadora aprovada comentam; ninguém
+      // edita comentário. Excluir: o autor do comentário ou o dono.
+      match /comments/{commentId} {
+        allow read: if canReadTimeline();
+        allow create: if validComment(eventId);
+        allow update: if false;
+        allow delete: if canReadTimeline()
+          && (isOwner() || resource.data.uid == request.auth.uid);
+      }
     }
 
     // Leitura das reações de todos os momentos de uma vez
     // (collection group "reactions" no app).
     match /{path=**}/reactions/{reactionId} {
+      allow read: if canReadTimeline();
+    }
+
+    // Leitura dos comentários de todos os momentos de uma vez
+    // (collection group "comments" no app).
+    match /{path=**}/comments/{commentId} {
       allow read: if canReadTimeline();
     }
 

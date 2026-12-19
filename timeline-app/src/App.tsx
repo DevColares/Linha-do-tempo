@@ -30,6 +30,12 @@ import {
   type ReactionType,
   type TimelineReaction,
 } from './lib/reactionsService';
+import {
+  addComment,
+  deleteComment,
+  subscribeToComments,
+  type TimelineComment,
+} from './lib/commentsService';
 
 function clearPrivateCache() {
   localStorage.removeItem('timeline_hybrid_events_v2');
@@ -43,6 +49,7 @@ export function App() {
   const [authError, setAuthError] = useState<string | null>(null);
   const [events, setEvents] = useState<TimelineEvent[]>([]);
   const [reactionsByEvent, setReactionsByEvent] = useState<Record<string, TimelineReaction[]>>({});
+  const [commentsByEvent, setCommentsByEvent] = useState<Record<string, TimelineComment[]>>({});
   const [selectedEvent, setSelectedEvent] = useState<TimelineEvent | null>(null);
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [editingEvent, setEditingEvent] = useState<TimelineEvent | null>(null);
@@ -64,6 +71,7 @@ export function App() {
       setProfile(null);
       setEvents([]);
       setReactionsByEvent({});
+      setCommentsByEvent({});
       setSelectedEvent(null);
       setIsAddModalOpen(false);
       setEditingEvent(null);
@@ -164,6 +172,18 @@ export function App() {
     );
   }, [user, canView]);
 
+  useEffect(() => {
+    if (!user || !canView) {
+      return;
+    }
+    // Idem reações: sem as regras novas publicadas, comentários falham
+    // sem derrubar a linha do tempo.
+    return subscribeToComments(
+      (nextComments) => setCommentsByEvent(nextComments),
+      () => setCommentsByEvent({}),
+    );
+  }, [user, canView]);
+
   const handlePendingCountChange = useCallback((count: number) => {
     setPendingAccessCount(count);
   }, []);
@@ -172,6 +192,7 @@ export function App() {
     clearPrivateCache();
     setEvents([]);
     setReactionsByEvent({});
+    setCommentsByEvent({});
     await signOut(auth);
   };
 
@@ -179,7 +200,7 @@ export function App() {
     if (!isOwner) return;
     try {
       const docId = await addEventToFirestore(newEventData);
-      const newEvent: TimelineEvent = { ...newEventData, id: docId };
+      const newEvent: TimelineEvent = { ...newEventData, id: docId, createdAtMs: Date.now() };
       setEvents((previous) => [newEvent, ...previous.filter((event) => event.id !== docId)]);
       confetti({
         particleCount: 60,
@@ -200,7 +221,12 @@ export function App() {
     if (!isOwner) return;
     try {
       await updateEventInFirestore(id, updatedData);
-      const updatedEvent: TimelineEvent = { ...updatedData, id };
+      const previousEvent = events.find((event) => event.id === id);
+      const updatedEvent: TimelineEvent = {
+        ...updatedData,
+        id,
+        createdAtMs: previousEvent?.createdAtMs,
+      };
       setEvents((previous) => previous.map((event) => (event.id === id ? updatedEvent : event)));
       setSelectedEvent((previous) => (previous?.id === id ? updatedEvent : previous));
     } catch (error) {
@@ -239,6 +265,31 @@ export function App() {
       alert('Não foi possível salvar sua reação agora. Confira a conexão e tente de novo.');
     }
   };
+
+  const handleAddComment = async (eventId: string, text: string) => {
+    if (!profile || !canView) return;
+    try {
+      await addComment(eventId, profile, text);
+    } catch (error) {
+      console.error('Falha ao comentar:', error);
+      alert('Não foi possível enviar seu comentário agora. Confira a conexão e tente de novo.');
+      throw error;
+    }
+  };
+
+  const handleDeleteComment = async (eventId: string, commentId: string) => {
+    if (!profile || !canView) return;
+    try {
+      await deleteComment(eventId, commentId);
+    } catch (error) {
+      console.error('Falha ao excluir comentário:', error);
+      alert('Não foi possível excluir o comentário agora. Confira a conexão e tente de novo.');
+    }
+  };
+
+  const commentCountsByEvent = Object.fromEntries(
+    Object.entries(commentsByEvent).map(([eventId, list]) => [eventId, list.length]),
+  );
 
   if (authLoading) {
     return (
@@ -309,7 +360,7 @@ export function App() {
               )}
               {!isOwner && (
                 <span className="flex items-center gap-1 text-[9px] sm:text-[10px] text-pink-300 bg-pink-500/10 border border-pink-500/20 px-1.5 py-0.5 rounded-full">
-                  <Eye className="w-2.5 h-2.5 sm:w-3 sm:h-3" /> Visualização e reações
+                  <Eye className="w-2.5 h-2.5 sm:w-3 sm:h-3" /> Visualização, reações e comentários
                 </span>
               )}
             </div>
@@ -359,6 +410,7 @@ export function App() {
           events={events}
           onSelectEvent={(item) => setSelectedEvent(item)}
           reactionsByEvent={reactionsByEvent}
+          commentCountsByEvent={commentCountsByEvent}
           currentUid={profile.uid}
           onToggleReaction={handleToggleReaction}
         />
@@ -377,8 +429,12 @@ export function App() {
         onDelete={isOwner ? handleDeleteEvent : undefined}
         onEdit={isOwner ? (event) => { setSelectedEvent(null); setEditingEvent(event); } : undefined}
         reactions={selectedEvent ? reactionsByEvent[selectedEvent.id] || [] : []}
+        comments={selectedEvent ? commentsByEvent[selectedEvent.id] || [] : []}
         currentUid={profile.uid}
+        isOwner={isOwner}
         onToggleReaction={handleToggleReaction}
+        onAddComment={handleAddComment}
+        onDeleteComment={handleDeleteComment}
       />
 
       {isOwner && (

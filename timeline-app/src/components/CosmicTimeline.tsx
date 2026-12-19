@@ -4,12 +4,13 @@ import { CATEGORY_CONFIG, MOMENT_TAG_CONFIG } from '../types';
 import { CategoryBadge } from './CategoryBadge';
 import { ReactionBar } from './ReactionBar';
 import type { ReactionType, TimelineReaction } from '../lib/reactionsService';
-import { Calendar, ChevronRight, Paperclip, Heart, DollarSign } from 'lucide-react';
+import { Calendar, ChevronRight, Paperclip, Heart, DollarSign, MessageCircle } from 'lucide-react';
 
 interface CosmicTimelineProps {
   events: TimelineEvent[];
   onSelectEvent: (event: TimelineEvent) => void;
   reactionsByEvent: Record<string, TimelineReaction[]>;
+  commentCountsByEvent: Record<string, number>;
   currentUid: string;
   onToggleReaction: (eventId: string, type: ReactionType) => Promise<void>;
 }
@@ -18,15 +19,21 @@ export const CosmicTimeline: React.FC<CosmicTimelineProps> = ({
   events,
   onSelectEvent,
   reactionsByEvent,
+  commentCountsByEvent,
   currentUid,
   onToggleReaction
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
 
-  // Ordenar eventos pela data cronológica
-  const sortedEvents = [...events].sort(
-    (a, b) => new Date(a.date).getTime() - new Date(b.date).getTime()
-  );
+  // Cronologia: primeiro a data do registro; dentro do mesmo dia,
+  // o horário em que foi lançado (createdAt), do mais antigo ao mais
+  // novo, seguindo o sentido crescente da linha do tempo. Registros
+  // antigos sem horário de criação mantêm a ordem recebida (sort estável).
+  const sortedEvents = [...events].sort((a, b) => {
+    const byDate = new Date(a.date).getTime() - new Date(b.date).getTime();
+    if (byDate !== 0) return byDate;
+    return (a.createdAtMs ?? 0) - (b.createdAtMs ?? 0);
+  });
 
   const formatCurrency = (val?: number) => {
     if (val === undefined) return '';
@@ -34,6 +41,14 @@ export const CosmicTimeline: React.FC<CosmicTimelineProps> = ({
       style: 'currency',
       currency: 'BRL'
     }).format(val);
+  };
+
+  const formatTime = (createdAtMs?: number) => {
+    if (!createdAtMs) return '';
+    return new Date(createdAtMs).toLocaleTimeString('pt-BR', {
+      hour: '2-digit',
+      minute: '2-digit',
+    });
   };
 
   const formatDate = (dateStr: string) => {
@@ -97,7 +112,7 @@ export const CosmicTimeline: React.FC<CosmicTimelineProps> = ({
                     <div className="flex items-center justify-between gap-1.5 mb-1.5 sm:mb-2">
                       <span className="text-[10px] sm:text-[11px] font-mono text-zinc-400 flex items-center gap-1">
                         <Calendar className="w-2.5 h-2.5 sm:w-3 sm:h-3 text-zinc-500" />
-                        {formatDate(item.date)}
+                        {formatDate(item.date)}{item.createdAtMs ? ` · ${formatTime(item.createdAtMs)}` : ''}
                       </span>
 
                       {isMoment ? (
@@ -145,14 +160,21 @@ export const CosmicTimeline: React.FC<CosmicTimelineProps> = ({
                       </span>
                     </div>
 
-                    {/* Reações ao momento */}
-                    <div className="mt-2 sm:mt-2.5 pt-2 sm:pt-2.5 border-t border-white/5">
+                    {/* Reações e comentários do momento */}
+                    <div className="mt-2 sm:mt-2.5 pt-2 sm:pt-2.5 border-t border-white/5 flex items-center justify-between gap-2">
                       <ReactionBar
                         compact
                         reactions={reactionsByEvent[item.id] || []}
                         currentUid={currentUid}
                         onToggle={(type) => onToggleReaction(item.id, type)}
                       />
+                      <span
+                        className="flex items-center gap-1 text-[10px] sm:text-[11px] text-zinc-400 shrink-0"
+                        title="Comentários"
+                      >
+                        <MessageCircle className="w-3 h-3 text-pink-400" />
+                        {commentCountsByEvent[item.id] || 0}
+                      </span>
                     </div>
                   </div>
                 </div>

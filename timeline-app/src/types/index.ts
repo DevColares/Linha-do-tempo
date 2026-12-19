@@ -34,6 +34,8 @@ export interface TimelineEvent {
   description: string;
   attachments: ReceiptAttachment[];
   location?: string;
+  /** Horário de criação (epoch ms), para ordenar registros do mesmo dia. */
+  createdAtMs?: number;
   
   // Específico para 'financial'
   amount?: number;
