@@ -82,6 +82,17 @@ service cloud.firestore {
         && request.resource.data.createdAt == request.time;
     }
 
+    function validAccessLog() {
+      return canReadTimeline()
+        && request.resource.data.keys().hasOnly([
+          'uid', 'label', 'role', 'createdAt'
+        ])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.label == expectedReactorLabel()
+        && request.resource.data.role == (isOwner() ? 'owner' : 'viewer')
+        && request.resource.data.createdAt == request.time;
+    }
+
     match /users/{userId} {
       allow read: if isOwner() || (signedIn() && request.auth.uid == userId);
 
@@ -161,6 +172,16 @@ service cloud.firestore {
     // (collection group "comments" no app).
     match /{path=**}/comments/{commentId} {
       allow read: if canReadTimeline();
+    }
+
+    // Histórico de acessos: cada usuário aprovado registra a própria
+    // entrada ao abrir o site; só o dono lê o histórico (a
+    // visualizadora não vê o de ninguém, nem o dela). Ninguém edita.
+    match /access_logs/{logId} {
+      allow read: if isOwner();
+      allow create: if validAccessLog();
+      allow update: if false;
+      allow delete: if isOwner();
     }
 
     match /{document=**} {

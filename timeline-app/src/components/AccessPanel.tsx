@@ -1,11 +1,15 @@
 import React, { useEffect, useState } from 'react';
-import { Check, Eye, ShieldCheck, UserRound, X } from 'lucide-react';
+import { Check, Clock3, Eye, History, ShieldCheck, UserRound, X } from 'lucide-react';
 import {
   subscribeAccessProfiles,
   updateAccessStatus,
   type AccessProfile,
   type AccessStatus,
 } from '../lib/authService';
+import {
+  subscribeAccessLogs,
+  type AccessLogEntry,
+} from '../lib/accessLogService';
 
 interface AccessPanelProps {
   isOpen: boolean;
@@ -19,8 +23,33 @@ const statusLabel: Record<AccessStatus, string> = {
   revoked: 'Acesso encerrado',
 };
 
+/** Data e hora no fuso de Manaus, ex.: "19/12/2026 às 12:15". */
+function formatAccessTime(createdAtMs: number | null): string {
+  if (!createdAtMs) return 'agora há pouco';
+  return new Intl.DateTimeFormat('pt-BR', {
+    timeZone: 'America/Manaus',
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  })
+    .format(new Date(createdAtMs))
+    .replace(', ', ' às ');
+}
+
+/** Nome exibido no histórico, sem e-mail: dono é "Pai", visualizadora pelo cadastro. */
+function historyLabel(profile: AccessProfile): string {
+  if (profile.role === 'owner') return 'Pai (você)';
+  return profile.displayName.trim() || 'Mãe';
+}
+
+const HISTORY_PER_USER_LIMIT = 15;
+
 export const AccessPanel: React.FC<AccessPanelProps> = ({ isOpen, onClose, onPendingCountChange }) => {
   const [profiles, setProfiles] = useState<AccessProfile[]>([]);
+  const [accessLogs, setAccessLogs] = useState<AccessLogEntry[]>([]);
+  const [logsError, setLogsError] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busyUid, setBusyUid] = useState<string | null>(null);
 
@@ -34,6 +63,18 @@ export const AccessPanel: React.FC<AccessPanelProps> = ({ isOpen, onClose, onPen
     );
     return unsubscribe;
   }, [onPendingCountChange]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    // Só o dono lê o histórico pelas regras do Firestore.
+    return subscribeAccessLogs(
+      (entries) => {
+        setAccessLogs(entries);
+        setLogsError(false);
+      },
+      () => setLogsError(true),
+    );
+  }, [isOpen]);
 
   if (!isOpen) return null;
 
@@ -50,6 +91,38 @@ export const AccessPanel: React.FC<AccessPanelProps> = ({ isOpen, onClose, onPen
   };
 
   const viewers = profiles.filter((profile) => profile.role === 'viewer');
+
+  // Histórico agrupado por usuário: visualizadoras primeiro (é quem o
+  // dono quer acompanhar), dono por último. Entradas de cadastro já
+  // removido aparecem pelo rótulo gravado no próprio registro.
+  const logsByUid = new Map<string, AccessLogEntry[]>();
+  accessLogs.forEach((entry) => {
+    const list = logsByUid.get(entry.uid) || [];
+    list.push(entry);
+    logsByUid.set(entry.uid, list);
+  });
+  const knownUids = new Set(profiles.map((profile) => profile.uid));
+  const historyGroups = [
+    ...viewers.map((profile) => ({
+      uid: profile.uid,
+      label: historyLabel(profile),
+      entries: logsByUid.get(profile.uid) || [],
+    })),
+    ...profiles
+      .filter((profile) => profile.role === 'owner')
+      .map((profile) => ({
+        uid: profile.uid,
+        label: historyLabel(profile),
+        entries: logsByUid.get(profile.uid) || [],
+      })),
+    ...[...logsByUid.entries()]
+      .filter(([uid]) => !knownUids.has(uid))
+      .map(([uid, entries]) => ({
+        uid,
+        label: entries[0]?.label || 'Cadastro removido',
+        entries,
+      })),
+  ];
 
   return (
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/80 backdrop-blur-md p-0 sm:p-6">
@@ -135,6 +208,62 @@ export const AccessPanel: React.FC<AccessPanelProps> = ({ isOpen, onClose, onPen
               </div>
             </article>
           ))}
+        </div>
+
+        <div className="mt-7">
+          <h3 className="flex items-center gap-2 text-sm font-bold text-white">
+            <History className="w-4 h-4 text-blue-300" /> Histórico de acessos
+          </h3>
+          <p className="text-xs leading-relaxed text-zinc-500 mt-1">
+            Cada entrada no site fica registrada aqui, com data e hora de Manaus. Passa a contar a partir de agora; acessos anteriores não ficam registrados.
+          </p>
+
+          {logsError ? (
+            <div className="mt-3 rounded-2xl border border-amber-400/20 bg-amber-400/10 p-4 text-sm leading-relaxed text-amber-200">
+              Histórico indisponível agora. Confira se as regras novas do Firebase foram publicadas.
+            </div>
+          ) : (
+            <div className="mt-3 space-y-3">
+              {historyGroups.map((group) => (
+                <article key={group.uid} className="rounded-2xl border border-white/10 bg-white/[0.03] p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h4 className="text-sm font-semibold text-white">{group.label}</h4>
+                    {group.entries.length > 0 && (
+                      <span className="inline-flex items-center gap-1 rounded-full border border-blue-400/20 bg-blue-400/10 px-2 py-0.5 text-[11px] font-medium text-blue-200">
+                        <Clock3 className="w-3 h-3" />
+                        Último acesso: {formatAccessTime(group.entries[0].createdAtMs)}
+                      </span>
+                    )}
+                  </div>
+
+                  {group.entries.length === 0 ? (
+                    <p className="mt-2 text-sm leading-relaxed text-zinc-400">
+                      Nenhum acesso registrado ainda — passa a contar a partir de agora.
+                    </p>
+                  ) : (
+                    <>
+                      <ul className="mt-3 space-y-1.5">
+                        {group.entries.slice(0, HISTORY_PER_USER_LIMIT).map((entry) => (
+                          <li
+                            key={entry.id}
+                            className="flex items-center gap-2 text-sm text-zinc-300"
+                          >
+                            <Clock3 className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
+                            Entrou em {formatAccessTime(entry.createdAtMs)}
+                          </li>
+                        ))}
+                      </ul>
+                      {group.entries.length > HISTORY_PER_USER_LIMIT && (
+                        <p className="mt-2 text-xs text-zinc-500">
+                          E mais {group.entries.length - HISTORY_PER_USER_LIMIT} acessos anteriores.
+                        </p>
+                      )}
+                    </>
+                  )}
+                </article>
+              ))}
+            </div>
+          )}
         </div>
       </section>
     </div>
