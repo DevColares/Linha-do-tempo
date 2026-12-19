@@ -15,6 +15,7 @@ export type MomentTag =
   | 'aniversario'  // Festas de aniversário
   | 'saude_cura'   // Recuperação, alta médica, crescimento
   | 'afeto'        // Abraço, momento entre pai e filho, brincadeiras
+  | 'diversao'     // Diversão e alegria em casa, risada, brincadeira
   | 'esporte';     // Judô, futebol, natação, medalha
 
 export type Emotion = 'orgulho' | 'alegria' | 'amor' | 'superacao' | 'gratidao';
@@ -137,6 +138,12 @@ export const MOMENT_TAG_CONFIG: Record<MomentTag, { label: string; color: string
     color: '#4ade80', // Verde vida
     bgGlow: 'rgba(74, 222, 128, 0.35)',
     icon: 'Activity'
+  },
+  diversao: {
+    label: 'Diversão & Alegria',
+    color: '#a3e635', // Verde-lima alegre
+    bgGlow: 'rgba(163, 230, 53, 0.35)',
+    icon: 'Laugh'
   },
   esporte: {
     label: 'Esporte & Atividade',

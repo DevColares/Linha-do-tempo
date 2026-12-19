@@ -13,6 +13,7 @@ import {
   Cake,
   Activity,
   Flame,
+  Laugh,
   type LucideIcon 
 } from 'lucide-react';
 import { 
@@ -42,7 +43,8 @@ const ICON_MAP: Record<string, LucideIcon> = {
   Compass,
   Cake,
   Activity,
-  Flame
+  Flame,
+  Laugh
 };
 
 export const CategoryBadge: React.FC<BadgeProps> = ({ 
