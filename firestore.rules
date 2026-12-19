@@ -85,12 +85,28 @@ service cloud.firestore {
     function validAccessLog() {
       return canReadTimeline()
         && request.resource.data.keys().hasOnly([
-          'uid', 'label', 'role', 'createdAt'
+          'uid', 'label', 'role', 'createdAt', 'lastSeenAt'
         ])
         && request.resource.data.uid == request.auth.uid
         && request.resource.data.label == expectedReactorLabel()
         && request.resource.data.role == (isOwner() ? 'owner' : 'viewer')
-        && request.resource.data.createdAt == request.time;
+        && request.resource.data.createdAt == request.time
+        // lastSeenAt nasce junto com a entrada; registros da versão
+        // anterior do site, sem o campo, continuam aceitos na criação.
+        && (!('lastSeenAt' in request.resource.data)
+          || request.resource.data.lastSeenAt == request.time);
+    }
+
+    // Heartbeat de permanência: só o dono da sessão atualiza o próprio
+    // registro, e só o campo lastSeenAt, sempre com o horário do
+    // servidor. Entrada, rótulo e papel ficam imutáveis.
+    function validAccessHeartbeat() {
+      return canReadTimeline()
+        && resource.data.uid == request.auth.uid
+        && request.resource.data.diff(resource.data)
+          .affectedKeys().hasOnly(['lastSeenAt'])
+        && request.resource.data.lastSeenAt == request.time
+        && request.resource.data.lastSeenAt >= resource.data.createdAt;
     }
 
     match /users/{userId} {
@@ -175,12 +191,13 @@ service cloud.firestore {
     }
 
     // Histórico de acessos: cada usuário aprovado registra a própria
-    // entrada ao abrir o site; só o dono lê o histórico (a
-    // visualizadora não vê o de ninguém, nem o dela). Ninguém edita.
+    // entrada ao abrir o site e atualiza só a última atividade da
+    // própria sessão (tempo de permanência); só o dono lê o histórico
+    // (a visualizadora não vê o de ninguém, nem o dela).
     match /access_logs/{logId} {
       allow read: if isOwner();
       allow create: if validAccessLog();
-      allow update: if false;
+      allow update: if validAccessHeartbeat();
       allow delete: if isOwner();
     }
 

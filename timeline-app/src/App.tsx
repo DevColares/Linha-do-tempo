@@ -36,7 +36,7 @@ import {
   subscribeToComments,
   type TimelineComment,
 } from './lib/commentsService';
-import { recordAccess } from './lib/accessLogService';
+import { startAccessSession } from './lib/accessLogService';
 
 function clearPrivateCache() {
   localStorage.removeItem('timeline_hybrid_events_v2');
@@ -203,12 +203,10 @@ export function App() {
     if (!user || !profile || !canView) {
       return;
     }
-    // Registra a entrada no histórico de acessos (uma vez por sessão,
-    // sem duplicar em recarregamento). Se as regras novas ainda não
-    // foram publicadas, falha sem atrapalhar o uso do site.
-    recordAccess(profile).catch((error) => {
-      console.warn('Não foi possível registrar o acesso:', error);
-    });
+    // Registra a entrada no histórico de acessos e acompanha o tempo
+    // de permanência (heartbeat de última atividade). Se as regras
+    // novas ainda não foram publicadas, falha sem atrapalhar o uso.
+    return startAccessSession(profile);
   }, [user, profile, canView]);
 
   const handlePendingCountChange = useCallback((count: number) => {

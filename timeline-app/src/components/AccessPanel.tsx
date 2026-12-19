@@ -38,6 +38,23 @@ function formatAccessTime(createdAtMs: number | null): string {
     .replace(', ', ' às ');
 }
 
+/** Duração da permanência em pt-BR: "menos de 1 min", "2 min", "1h 15min". */
+function formatDuration(durationMs: number): string {
+  const totalMinutes = Math.floor(durationMs / 60000);
+  if (totalMinutes < 1) return 'menos de 1 min';
+  if (totalMinutes < 60) return `${totalMinutes} min`;
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+  return minutes > 0 ? `${hours}h ${minutes}min` : `${hours}h`;
+}
+
+/** Heartbeat recente (até 2 min) indica que a pessoa ainda está na página. */
+const ACTIVE_NOW_MS = 2 * 60 * 1000;
+
+function isActiveNow(entry: AccessLogEntry, nowMs: number): boolean {
+  return entry.lastSeenAtMs !== null && nowMs - entry.lastSeenAtMs < ACTIVE_NOW_MS;
+}
+
 /** Nome exibido no histórico, sem e-mail: dono é "Pai", visualizadora pelo cadastro. */
 function historyLabel(profile: AccessProfile): string {
   if (profile.role === 'owner') return 'Pai (você)';
@@ -52,6 +69,18 @@ export const AccessPanel: React.FC<AccessPanelProps> = ({ isOpen, onClose, onPen
   const [logsError, setLogsError] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busyUid, setBusyUid] = useState<string | null>(null);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  // Mantém "ativo agora" e a duração da sessão aberta atualizados.
+  useEffect(() => {
+    if (!isOpen) return;
+    const frameId = window.requestAnimationFrame(() => setNowMs(Date.now()));
+    const intervalId = window.setInterval(() => setNowMs(Date.now()), 30000);
+    return () => {
+      window.cancelAnimationFrame(frameId);
+      window.clearInterval(intervalId);
+    };
+  }, [isOpen]);
 
   useEffect(() => {
     const unsubscribe = subscribeAccessProfiles(
@@ -215,7 +244,7 @@ export const AccessPanel: React.FC<AccessPanelProps> = ({ isOpen, onClose, onPen
             <History className="w-4 h-4 text-blue-300" /> Histórico de acessos
           </h3>
           <p className="text-xs leading-relaxed text-zinc-500 mt-1">
-            Cada entrada no site fica registrada aqui, com data e hora de Manaus. Passa a contar a partir de agora; acessos anteriores não ficam registrados.
+            Cada entrada no site fica registrada aqui, com data e hora de Manaus e quanto tempo a pessoa ficou na página. Passa a contar a partir de agora; acessos anteriores não ficam registrados.
           </p>
 
           {logsError ? (
@@ -231,7 +260,9 @@ export const AccessPanel: React.FC<AccessPanelProps> = ({ isOpen, onClose, onPen
                     {group.entries.length > 0 && (
                       <span className="inline-flex items-center gap-1 rounded-full border border-blue-400/20 bg-blue-400/10 px-2 py-0.5 text-[11px] font-medium text-blue-200">
                         <Clock3 className="w-3 h-3" />
-                        Último acesso: {formatAccessTime(group.entries[0].createdAtMs)}
+                        {isActiveNow(group.entries[0], nowMs)
+                          ? 'Ativo agora'
+                          : `Último acesso: ${formatAccessTime(group.entries[0].createdAtMs)}`}
                       </span>
                     )}
                   </div>
@@ -242,16 +273,29 @@ export const AccessPanel: React.FC<AccessPanelProps> = ({ isOpen, onClose, onPen
                     </p>
                   ) : (
                     <>
-                      <ul className="mt-3 space-y-1.5">
-                        {group.entries.slice(0, HISTORY_PER_USER_LIMIT).map((entry) => (
-                          <li
-                            key={entry.id}
-                            className="flex items-center gap-2 text-sm text-zinc-300"
-                          >
-                            <Clock3 className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
-                            Entrou em {formatAccessTime(entry.createdAtMs)}
-                          </li>
-                        ))}
+                      <ul className="mt-3 space-y-2">
+                        {group.entries.slice(0, HISTORY_PER_USER_LIMIT).map((entry) => {
+                          const active = isActiveNow(entry, nowMs);
+                          const durationMs =
+                            entry.createdAtMs !== null && entry.lastSeenAtMs !== null
+                              ? Math.max(0, (active ? nowMs : entry.lastSeenAtMs) - entry.createdAtMs)
+                              : null;
+                          return (
+                            <li key={entry.id} className="flex items-start gap-2 text-sm text-zinc-300">
+                              <Clock3 className="w-3.5 h-3.5 text-zinc-500 shrink-0 mt-0.5" />
+                              <span>
+                                Entrou em {formatAccessTime(entry.createdAtMs)}
+                                {entry.lastSeenAtMs !== null && (
+                                  <span className="block text-xs text-zinc-500">
+                                    {active
+                                      ? `Ainda na página · há ${formatDuration(durationMs ?? 0)}`
+                                      : `Última atividade em ${formatAccessTime(entry.lastSeenAtMs)} · ficou ${formatDuration(durationMs ?? 0)}`}
+                                  </span>
+                                )}
+                              </span>
+                            </li>
+                          );
+                        })}
                       </ul>
                       {group.entries.length > HISTORY_PER_USER_LIMIT && (
                         <p className="mt-2 text-xs text-zinc-500">
