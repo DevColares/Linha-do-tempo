@@ -131,7 +131,7 @@ function startNewSessionDoc(session: ActiveSession): void {
 }
 
 /**
- * Registra a entrada do usuário aprovado (dono ou visualizadora) ao
+ * Registra a entrada do usuário aprovado não-dono (ex.: a mãe) ao
  * abrir o site já logado ou logo após o login, e acompanha o tempo de
  * permanência: heartbeat a cada 45s com a aba visível atualiza
  * lastSeenAt do mesmo documento, e esconder/fechar a aba tenta gravar
@@ -141,6 +141,9 @@ function startNewSessionDoc(session: ActiveSession): void {
  * publicadas no Firebase, a linha do tempo continua funcionando.
  */
 export function startAccessSession(profile: AccessProfile): () => void {
+  // A entrada do dono/admin não é registrada (pedido dele em 20/12/2026):
+  // sem documento novo, sem heartbeat, sem atualizar registro antigo.
+  if (profile.role === 'owner') return () => undefined;
   if (profile.status !== 'approved') return () => undefined;
 
   const existing = activeSessions.get(profile.uid);
@@ -237,6 +240,9 @@ export function subscribeAccessLogs(
         const data = docSnap.data();
         const uid = String(data.uid || '');
         if (!uid) return;
+        // Registros antigos do dono/admin ficam guardados, mas fora da
+        // exibição: o histórico é só dos demais usuários aprovados.
+        if (data.role === 'owner') return;
         const createdAt = data.createdAt as { toMillis?: () => number } | null;
         const lastSeenAt = data.lastSeenAt as { toMillis?: () => number } | null;
         entries.push({

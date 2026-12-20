@@ -55,9 +55,8 @@ function isActiveNow(entry: AccessLogEntry, nowMs: number): boolean {
   return entry.lastSeenAtMs !== null && nowMs - entry.lastSeenAtMs < ACTIVE_NOW_MS;
 }
 
-/** Nome exibido no histórico, sem e-mail: dono é "Pai", visualizadora pelo cadastro. */
+/** Nome exibido no histórico, sem e-mail: visualizadora pelo cadastro. */
 function historyLabel(profile: AccessProfile): string {
-  if (profile.role === 'owner') return 'Pai (você)';
   return profile.displayName.trim() || 'Mãe';
 }
 
@@ -121,8 +120,8 @@ export const AccessPanel: React.FC<AccessPanelProps> = ({ isOpen, onClose, onPen
 
   const viewers = profiles.filter((profile) => profile.role === 'viewer');
 
-  // Histórico agrupado por usuário: visualizadoras primeiro (é quem o
-  // dono quer acompanhar), dono por último. Entradas de cadastro já
+  // Histórico agrupado por usuário, só dos não-donos: as entradas do
+  // admin não são registradas nem exibidas. Entradas de cadastro já
   // removido aparecem pelo rótulo gravado no próprio registro.
   const logsByUid = new Map<string, AccessLogEntry[]>();
   accessLogs.forEach((entry) => {
@@ -137,13 +136,6 @@ export const AccessPanel: React.FC<AccessPanelProps> = ({ isOpen, onClose, onPen
       label: historyLabel(profile),
       entries: logsByUid.get(profile.uid) || [],
     })),
-    ...profiles
-      .filter((profile) => profile.role === 'owner')
-      .map((profile) => ({
-        uid: profile.uid,
-        label: historyLabel(profile),
-        entries: logsByUid.get(profile.uid) || [],
-      })),
     ...[...logsByUid.entries()]
       .filter(([uid]) => !knownUids.has(uid))
       .map(([uid, entries]) => ({
@@ -244,7 +236,7 @@ export const AccessPanel: React.FC<AccessPanelProps> = ({ isOpen, onClose, onPen
             <History className="w-4 h-4 text-blue-300" /> Histórico de acessos
           </h3>
           <p className="text-xs leading-relaxed text-zinc-500 mt-1">
-            Cada entrada no site fica registrada aqui, com data e hora de Manaus e quanto tempo a pessoa ficou na página. Passa a contar a partir de agora; acessos anteriores não ficam registrados.
+            Cada entrada no site fica registrada aqui, com data e hora de Manaus e quanto tempo a pessoa ficou na página. Suas entradas de admin não são registradas.
           </p>
 
           {logsError ? (
